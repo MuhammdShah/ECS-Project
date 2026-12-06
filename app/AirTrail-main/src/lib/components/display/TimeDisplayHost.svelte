@@ -1,0 +1,325 @@
+<script lang="ts">
+  import { Settings2 } from '@o7/icon/lucide';
+  import { setContext } from 'svelte';
+  import { toast } from 'svelte-sonner';
+
+  import { popoverTooltipClass } from './popover-tooltip';
+  import PopoverTooltipArrow from './PopoverTooltipArrow.svelte';
+  import { timeDisplayTether } from './time-display-tether.svelte';
+  import type { TimeDisplayPayload } from './time-display-tether.svelte';
+  import { offsetLabel } from './zone-label';
+
+  import { page } from '$app/state';
+  import { PreferenceField } from '$lib/components/preferences';
+  import {
+    ModalContextKey,
+    type ModalContext,
+  } from '$lib/components/ui/modal/Modal.svelte';
+  import * as Popover from '$lib/components/ui/popover';
+  import { Tooltip as TooltipPrimitive } from '$lib/primitives';
+  import { cn } from '$lib/utils';
+  import {
+    formatDate,
+    formatTime,
+    getPreferences,
+  } from '$lib/utils/preferences';
+
+  const prefs = $derived(getPreferences(page.data.user));
+
+  const systemTz =
+    typeof Intl !== 'undefined'
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone
+      : 'UTC';
+
+  type Row = {
+    badge: string;
+    dateLabel: string;
+    timeLabel: string;
+    scheduledLabel: string | null;
+  };
+
+  // The row's date belongs to the shown time, so a schedule on another day
+  // carries its own date.
+  const scheduledLabel = (
+    scheduled: Date,
+    tz: string,
+    dateLabel: string,
+    timeLabel: string,
+  ) => {
+    const scheduledDate = formatDate(scheduled, prefs, tz);
+    const scheduledTime = formatTime(scheduled, prefs, tz);
+    if (scheduledDate !== dateLabel) return `${scheduledDate} ${scheduledTime}`;
+    return scheduledTime === timeLabel ? null : scheduledTime;
+  };
+
+  const buildRow = (
+    tz: string,
+    badge: string,
+    date: Date,
+    scheduled: Date | null,
+  ): Row => {
+    const dateLabel = formatDate(date, prefs, tz);
+    const timeLabel = formatTime(date, prefs, tz);
+    return {
+      badge,
+      dateLabel,
+      timeLabel,
+      scheduledLabel: scheduled
+        ? scheduledLabel(scheduled, tz, dateLabel, timeLabel)
+        : null,
+    };
+  };
+
+  let now = $state(Date.now());
+  let transitionEnabled = $state(false);
+
+  // Tooltip is hover-driven via the tether; we hold it open while the prefs
+  // popover is open so the Select dropdowns (which portal outside the tooltip
+  // body) don't break the hover chain.
+  let tooltipOpen = $state(false);
+  let prefsOpen = $state(false);
+
+  $effect(() => {
+    // Re-assert whenever the popover is open. bits-ui's hover-close path
+    // writes `false` back through the bind; this effect immediately reverses
+    // that while the popover is active.
+    if (prefsOpen && !tooltipOpen) tooltipOpen = true;
+  });
+
+  // Mirror the active payload's z-index into a modal context. popover-content
+  // and select-content both read getContentZIndex() to stack themselves above
+  // the tooltip; without this they'd fall back to the default `z-50` class and
+  // disappear behind the tooltip when it's rendered inside a modal.
+  const hostModalContext: ModalContext = {
+    closeModal: () => {},
+    isBusy: () => false,
+    registerHeader: () => {},
+    registerFooter: () => {},
+    getState: () => ({ hasHeader: false, hasFooter: false }),
+    getContentZIndex: () =>
+      (
+        timeDisplayTether.state.registry.activePayload as
+          TimeDisplayPayload | undefined
+      )?.zIndex,
+  };
+  setContext(ModalContextKey, hostModalContext);
+
+  $effect(() => {
+    if (!timeDisplayTether.isOpen) {
+      transitionEnabled = false;
+      return;
+    }
+    now = Date.now();
+    const tickId = setInterval(() => {
+      now = Date.now();
+    }, 1000);
+    const enableId = setTimeout(() => {
+      transitionEnabled = true;
+    }, 220);
+    return () => {
+      clearInterval(tickId);
+      clearTimeout(enableId);
+    };
+  });
+
+  const copyRow = async (
+    badge: string,
+    dateLabel: string,
+    timeLabel: string,
+  ) => {
+    const text = `${dateLabel}, ${timeLabel} ${badge}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`Copied ${badge} time`);
+    } catch {
+      toast.error('Failed to copy');
+    }
+  };
+
+  const formatRelative = (target: number, current: number): string => {
+    const diffMs = current - target;
+    const past = diffMs >= 0;
+    const suffix = past ? 'ago' : 'from now';
+    const abs = Math.round(Math.abs(diffMs) / 1000);
+    const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+    if (abs < 60) return `${plural(abs, 'second')} ${suffix}`;
+    if (abs < 3600) {
+      const m = Math.floor(abs / 60);
+      const s = abs % 60;
+      return s > 0
+        ? `${plural(m, 'minute')}, ${plural(s, 'second')} ${suffix}`
+        : `${plural(m, 'minute')} ${suffix}`;
+    }
+    if (abs < 86400) {
+      const h = Math.floor(abs / 3600);
+      const m = Math.floor((abs % 3600) / 60);
+      return m > 0
+        ? `${plural(h, 'hour')}, ${plural(m, 'minute')} ${suffix}`
+        : `${plural(h, 'hour')} ${suffix}`;
+    }
+    if (abs < 86400 * 30) {
+      const d = Math.floor(abs / 86400);
+      const h = Math.floor((abs % 86400) / 3600);
+      return h > 0
+        ? `${plural(d, 'day')}, ${plural(h, 'hour')} ${suffix}`
+        : `${plural(d, 'day')} ${suffix}`;
+    }
+    if (abs < 86400 * 365) {
+      const months = Math.floor(abs / (86400 * 30));
+      const days = Math.floor((abs % (86400 * 30)) / 86400);
+      return days > 0
+        ? `${plural(months, 'month')}, ${plural(days, 'day')} ${suffix}`
+        : `${plural(months, 'month')} ${suffix}`;
+    }
+    const years = Math.floor(abs / (86400 * 365));
+    const months = Math.min(
+      11,
+      Math.floor((abs % (86400 * 365)) / (86400 * 30)),
+    );
+    return months > 0
+      ? `${plural(years, 'year')}, ${plural(months, 'month')} ${suffix}`
+      : `${plural(years, 'year')} ${suffix}`;
+  };
+</script>
+
+<TooltipPrimitive.Root
+  tether={timeDisplayTether}
+  delayDuration={250}
+  bind:open={tooltipOpen}
+>
+  {#snippet children({ payload })}
+    {#if payload}
+      {@const date = payload.date}
+      {@const scheduled = payload.scheduled}
+      {@const rows = [
+        ...(payload.mode === 'flight' && payload.airportTz
+          ? [
+              buildRow(
+                payload.airportTz,
+                payload.airportLabel ?? offsetLabel(payload.airportTz, date),
+                date,
+                scheduled,
+              ),
+            ]
+          : []),
+        buildRow('UTC', 'UTC', date, scheduled),
+        buildRow(systemTz, offsetLabel(systemTz, date), date, scheduled),
+      ]}
+      <TooltipPrimitive.Portal>
+        <TooltipPrimitive.Content sideOffset={8} side={payload.side ?? 'top'}>
+          {#snippet child({ props, wrapperProps })}
+            <div
+              {...wrapperProps}
+              style:transition={transitionEnabled
+                ? 'transform 200ms cubic-bezier(0.32, 0.72, 0, 1)'
+                : 'none'}
+            >
+              <div
+                {...props}
+                data-testid="time-display-tooltip"
+                style:z-index={payload.zIndex}
+                class={cn(popoverTooltipClass, 'p-3 min-w-[260px]')}
+              >
+                <div class="flex flex-col gap-3">
+                  <div class="flex flex-col gap-1">
+                    <div class="flex items-center justify-between gap-2">
+                      {#if payload.headline}
+                        <span
+                          class={cn('text-[13px] font-semibold leading-tight', {
+                            'text-green-600 dark:text-green-400':
+                              payload.headlineStatus === 'early',
+                            'text-red-600 dark:text-red-400':
+                              payload.headlineStatus === 'late',
+                            'text-muted-foreground': !payload.headlineStatus,
+                          })}
+                        >
+                          {payload.headline}
+                        </span>
+                      {:else}
+                        <span
+                          class="tabular-nums text-xs font-medium text-muted-foreground leading-none"
+                        >
+                          {formatRelative(date.getTime(), now)}
+                        </span>
+                      {/if}
+                      <Popover.Root bind:open={prefsOpen}>
+                        <Popover.Trigger>
+                          {#snippet child({ props })}
+                            <button
+                              {...props}
+                              type="button"
+                              aria-label="Time display preferences"
+                              class="-m-1 inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:bg-foreground/10 data-[state=open]:text-foreground"
+                            >
+                              <Settings2 size={12} />
+                            </button>
+                          {/snippet}
+                        </Popover.Trigger>
+                        <Popover.Content
+                          align="end"
+                          sideOffset={10}
+                          class="w-64 p-3"
+                        >
+                          <div class="flex flex-col gap-3">
+                            {#if payload.mode === 'flight'}
+                              <PreferenceField field="flightTimeDisplay" />
+                            {/if}
+                            <PreferenceField field="timeFormat" />
+                            <PreferenceField field="dateFormat" />
+                          </div>
+                        </Popover.Content>
+                      </Popover.Root>
+                    </div>
+                    {#if payload.note}
+                      <p class="text-[11px] text-muted-foreground">
+                        {payload.note}{payload.noteZone
+                          ? ` ${payload.noteZone}`
+                          : ''}
+                      </p>
+                    {/if}
+                  </div>
+                  <div class="flex flex-col -mx-1.5">
+                    {#each rows as row, i (i)}
+                      <button
+                        type="button"
+                        onclick={(e) => {
+                          copyRow(row.badge, row.dateLabel, row.timeLabel);
+                          (e.currentTarget as HTMLButtonElement).blur();
+                        }}
+                        class="flex items-center justify-between gap-3 px-1.5 py-1 rounded-sm cursor-copy text-left transition-colors hover:bg-foreground/5 focus-visible:bg-foreground/5 active:bg-foreground/10 focus:outline-none"
+                      >
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span
+                            class="inline-flex items-center justify-center h-4 px-1.5 bg-foreground/10 text-foreground/75 rounded-xs text-[10px] font-mono font-semibold leading-none tabular-nums"
+                          >
+                            {row.badge}
+                          </span>
+                          <span class="text-xs text-foreground/90 truncate">
+                            {row.dateLabel}
+                          </span>
+                        </div>
+                        <span
+                          class="flex items-baseline gap-1.5 tabular-nums text-[11px] font-mono text-foreground/90 leading-none"
+                        >
+                          {#if row.scheduledLabel}
+                            <s class="text-muted-foreground">
+                              <span class="sr-only">Scheduled</span>
+                              {row.scheduledLabel}
+                            </s>
+                          {/if}
+                          {row.timeLabel}
+                        </span>
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+                <PopoverTooltipArrow />
+              </div>
+            </div>
+          {/snippet}
+        </TooltipPrimitive.Content>
+      </TooltipPrimitive.Portal>
+    {/if}
+  {/snippet}
+</TooltipPrimitive.Root>

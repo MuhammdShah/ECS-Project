@@ -1,0 +1,15 @@
+{
+  "pages": [
+    "add-flight",
+    "flight-tracks",
+    "custom-fields",
+    "import",
+    "export",
+    "statistics",
+    "visited-countries",
+    "sharing",
+    "settings",
+    "api-keys",
+    "oauth"
+  ]
+}

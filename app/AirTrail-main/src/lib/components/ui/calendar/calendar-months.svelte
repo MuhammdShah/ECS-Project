@@ -1,0 +1,24 @@
+<script lang="ts">
+  import type { HTMLAttributes } from 'svelte/elements';
+
+  import type { WithElementRef } from '$lib/primitives';
+  import { cn } from '$lib/utils';
+
+  let {
+    ref = $bindable(null),
+    class: className,
+    children,
+    ...restProps
+  }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props();
+</script>
+
+<div
+  bind:this={ref}
+  class={cn(
+    'mt-4 flex flex-col space-y-4 sm:flex-row sm:space-y-0 sm:space-x-4',
+    className,
+  )}
+  {...restProps}
+>
+  {@render children?.()}
+</div>
