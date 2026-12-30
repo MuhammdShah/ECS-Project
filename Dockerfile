@@ -12,7 +12,15 @@ RUN bun install --frozen-lockfile --production
 
 FROM dhi.io/node:22.24.0-debian13@sha256:f7e9f7a71867ae07d40249ac303aa6950945ba61efb4d8a89c4c99d047dfb440 AS runtime
 WORKDIR /app
+ARG VERSION
+ARG REVISION
+LABEL org.opencontainers.image.title="AirTrail" \
+    org.opencontainers.image.description="Flight tracking application" \
+    org.opencontainers.image.source="https://github.com/MuhammdShah/ECS-Project" \
+    org.opencontainers.image.version="${VERSION}" \
+    org.opencontainers.image.revision="${REVISION}"
 COPY --from=builder /app/build ./build
 COPY --from=builder /app/package.json ./
 COPY --from=production-dependencies /app/node_modules ./node_modules
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
 CMD ["node","build"]
