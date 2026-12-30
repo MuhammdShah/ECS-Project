@@ -1,14 +1,14 @@
 FROM oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa AS builder
 WORKDIR /app
 COPY app/package.json app/bun.lock ./
-RUN bun install --frozen-lockfile
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
 COPY app/ ./
 RUN bun run build
 
 FROM oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa AS production-dependencies
 WORKDIR /app
 COPY app/package.json app/bun.lock ./
-RUN bun install --frozen-lockfile --production 
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --production 
 
 FROM dhi.io/node:22.24.0-debian13@sha256:79529c90a85be4f1804a6d80e5d5651410c0c1f834d3b2899e4deb57975690d3 AS runtime
 WORKDIR /app
