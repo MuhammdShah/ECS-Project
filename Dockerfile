@@ -10,7 +10,7 @@ WORKDIR /app
 COPY app/package.json app/bun.lock ./
 RUN bun install --frozen-lockfile --production 
 
-FROM dhi.io/node:22.24.0-debian13@sha256:f7e9f7a71867ae07d40249ac303aa6950945ba61efb4d8a89c4c99d047dfb440 AS runtime
+FROM dhi.io/node:22.24.0-debian13@sha256:79529c90a85be4f1804a6d80e5d5651410c0c1f834d3b2899e4deb57975690d3 AS runtime
 WORKDIR /app
 ARG VERSION
 ARG REVISION
